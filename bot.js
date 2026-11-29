@@ -3,7 +3,13 @@ const config = require('./config.json');
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
-const TIME_ZONE = 'Asia/Shanghai';
+const TIME_ZONE = config.timeZone || 'Asia/Shanghai';
+const NIGHT_SLEEP_ENABLED = config.nightSleepEnabled !== false;
+const ANTI_AFK_ENABLED = config.antiAfkEnabled !== false;
+const AUTO_RECONNECT = config.autoReconnect !== false;
+const RELOG_ENABLED = config.relogEnabled === true;
+const RELOG_INTERVAL_HOURS = Math.max(0.05, Number(config.relogIntervalHours) || 1);
+const RELOG_INTERVAL_MS = Math.round(RELOG_INTERVAL_HOURS * HOUR);
 const STEP_INTERVAL = 1500;
 const JUMP_DURATION = 500;
 
@@ -26,6 +32,8 @@ let wakeTimer;
 let behaviorTimer;
 let movementTimer;
 let jumpTimer;
+let relogTimer;
+let relogging = false;
 let sleeping = false;
 let nextShortRestAt;
 let nextLongRestAt;
@@ -274,12 +282,27 @@ function createBot() {
     clearTimeout(behaviorTimer);
     clearTimeout(movementTimer);
     clearTimeout(jumpTimer);
+    clearTimeout(relogTimer);
+    relogTimer = undefined;
   }
 
   currentBot.on('spawn', () => {
     clearTimeout(readyTimer);
     clearTimeout(stableTimer);
+    clearTimeout(relogTimer);
+    relogTimer = undefined;
     stopActions(currentBot);
+    console.log(`[hud] health=${Math.round(currentBot.health ?? 20)} food=${Math.round(currentBot.food ?? 20)}`);
+    if (RELOG_ENABLED) {
+      relogTimer = setTimeout(() => {
+        if (ended || bot !== currentBot || sleeping) return;
+        relogging = true;
+        console.log(`🔁 Periyodik çık-gir (${RELOG_INTERVAL_HOURS} saat doldu). Yeniden bağlanılıyor...`);
+        stopActions(currentBot);
+        if (typeof currentBot.quit === 'function') currentBot.quit('periodic.relog');
+        else if (typeof currentBot.end === 'function') currentBot.end('periodic.relog');
+      }, RELOG_INTERVAL_MS);
+    }
     stableTimer = setTimeout(() => {
       if (!ended && bot === currentBot) reconnectAttempts = 0;
     }, 60000);
@@ -291,8 +314,24 @@ function createBot() {
     const now = Date.now();
     if (nextShortRestAt === undefined) nextShortRestAt = now + randomBetween(30, 60) * MINUTE;
     if (nextLongRestAt === undefined) nextLongRestAt = now + 3 * HOUR;
-    scheduleBehavior(currentBot, false);
-    if (!sleeping && restEndsAt <= now) startMovement(currentBot);
+    if (ANTI_AFK_ENABLED) {
+      scheduleBehavior(currentBot, false);
+      if (!sleeping && restEndsAt <= now) startMovement(currentBot);
+    } else {
+      console.log('ℹ️ Anti-AFK movement disabled by config.');
+    }
+  });
+
+  currentBot.on('health', () => {
+    if (bot === currentBot) {
+      console.log(`[hud] health=${Math.round(currentBot.health ?? 20)} food=${Math.round(currentBot.food ?? 20)}`);
+    }
+  });
+
+  currentBot.on('chat', (username, message) => {
+    if (bot === currentBot && username !== currentBot.username) {
+      console.log(`💬 <${username}> ${message}`);
+    }
   });
 
   currentBot.on('error', (err) => {
@@ -307,8 +346,22 @@ function createBot() {
     console.log('⛔️ Bot Disconnected!');
     if (sleeping || reconnectTimer) return;
 
+    if (relogging) {
+      relogging = false;
+      reconnectAttempts = 0;
+      console.log('🔄 Periyodik çık-gir: 5 saniye sonra tekrar giriliyor...');
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = undefined;
+        if (!sleeping) createBot();
+      }, 5000);
+      return;
+    }
+
+    if (!AUTO_RECONNECT) return;
+
     const delay = Math.min(5000 * 2 ** reconnectAttempts, 60000);
     reconnectAttempts += 1;
+    console.log(`🔄 Reconnecting in ${Math.round(delay / 1000)}s (attempt #${reconnectAttempts})...`);
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
       if (!sleeping) createBot();
@@ -317,22 +370,65 @@ function createBot() {
 }
 
 function start() {
-  const local = getLocalTimeParts();
-  const localMinute = local.hour * 60 + local.minute;
+  if (NIGHT_SLEEP_ENABLED) {
+    const local = getLocalTimeParts();
+    const localMinute = local.hour * 60 + local.minute;
 
-  if (localMinute >= 90 && localMinute < 7 * 60 + 30) {
-    const wakeMinute = randomBetween(7 * 60 + 30, 8 * 60 + 30);
-    const wakeAt = localTimeToEpoch({
-      ...local,
-      hour: Math.floor(wakeMinute / 60),
-      minute: wakeMinute % 60
-    });
-    beginNightSleep(wakeAt);
-    return;
+    if (localMinute >= 90 && localMinute < 7 * 60 + 30) {
+      const wakeMinute = randomBetween(7 * 60 + 30, 8 * 60 + 30);
+      const wakeAt = localTimeToEpoch({
+        ...local,
+        hour: Math.floor(wakeMinute / 60),
+        minute: wakeMinute % 60
+      });
+      beginNightSleep(wakeAt);
+      return;
+    }
+
+    scheduleBedtime();
   }
-
-  scheduleBedtime();
   createBot();
+}
+
+function shutdown() {
+  clearBehaviorTimers();
+  clearTimeout(reconnectTimer);
+  clearTimeout(bedtimeTimer);
+  clearTimeout(wakeTimer);
+  clearTimeout(relogTimer);
+  if (bot) {
+    stopActions(bot);
+    try {
+      if (typeof bot.quit === 'function') bot.quit('disconnect.quitting');
+      else if (typeof bot.end === 'function') bot.end('disconnect.quitting');
+    } catch (_) {}
+  }
+  console.log('🛑 Bot stopped gracefully.');
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+// Accept chat/command lines from GUI via stdin
+if (process.stdin) {
+  let stdinBuf = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    stdinBuf += chunk;
+    const lines = stdinBuf.split(/\r?\n/);
+    stdinBuf = lines.pop() || '';
+    for (const raw of lines) {
+      const msg = raw.trim();
+      if (!msg) continue;
+      if (bot && typeof bot.chat === 'function') {
+        bot.chat(msg);
+        console.log(`📤 > ${msg}`);
+      } else {
+        console.log('⚠️ Bot bağlı değil, mesaj gönderilemedi.');
+      }
+    }
+  });
 }
 
 start();

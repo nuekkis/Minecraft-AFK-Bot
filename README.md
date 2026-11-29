@@ -1,5 +1,30 @@
-<!-- Last updated: 2025-08-21T17:25:27Z -->
-# 🤖 Minecraft AFK Bot (Mineflayer-Based)
+<!-- Last updated: 2026-11-29 -->
+# 🤖 Nue McBot — Minecraft AFK Bot (Mineflayer + WinUI 3 / Rust GUI)
+
+A native **Windows 11 WinUI 3 + Rust** desktop interface and patch for [nuekkis/Minecraft-AFK-Bot](https://github.com/nuekkis/Minecraft-AFK-Bot), featuring a Minecraft Deepslate & Emerald aesthetic.
+
+## 🖥️ Nue McBot Desktop GUI (`ui/`)
+
+* **Native WinUI 3 + Rust** (`naui-winui3` + `windows-rs`, zero Electron/WebView overhead)
+* **Animated Minecraft Aesthetic**: Animated twilight spruce & deepslate background with floating pixel firefly particles, reactive pixel-art bot avatar, custom app icon, and a switchable **Modern / Minecraft (`Monocraft`)** font toggle
+* **Server Profiles & Visual `config.json` Editor**: Manage multiple servers (`profiles.json`), edit host/port/username/chunk radius (`1–6`), and toggle Anti-AFK movement, Auto-Reconnect, Night Sleep, and **Periodic Relog** (custom interval in hours, e.g. `1`, `2.5`)
+* **Live Telemetry, Ping & In-Game Chat**: Built-in TCP server ping check, real-time uptime, live `❤` Health / `🍖` Food HUD, protocol & spawn coordinates, auto-scrolling console, and a chat/command input bar (`/login`, `/register`, chat)
+* **Backwards Compatible `bot.js`**: All new `config.json` fields are optional; running `node bot.js` directly continues to work with existing configs
+
+### Running or Building the GUI
+
+```powershell
+# 1. Install Node.js bot dependencies
+npm install
+
+# 2. Build the native Rust + WinUI 3 desktop app
+cd ui
+cargo build --release
+```
+
+Then run `start-ui.bat` or `ui\target\release\minecraft-afk-bot-ui.exe`.
+
+---
 
 This is a lightweight Minecraft Java AFK Bot powered by [Mineflayer](https://github.com/PrismarineJS/mineflayer). It connects to a Java server, performs basic movements to avoid AFK detection, and can be customized via a simple configuration file.
 
