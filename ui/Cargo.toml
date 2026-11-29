@@ -1,0 +1,27 @@
+[package]
+name = "minecraft-afk-bot-ui"
+version = "1.0.0"
+edition = "2021"
+description = "WinUI 3 + Rust aesthetic Minecraft GUI for nuekkis/Minecraft-AFK-Bot"
+
+[dependencies]
+naui-winui3 = "0.20.1"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Graphics",
+    "UI",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.62"
+windows-numerics = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+
+[build-dependencies]
+winresource = "0.1"
